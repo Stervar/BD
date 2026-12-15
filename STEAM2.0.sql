@@ -1,17 +1,53 @@
 CREATE SCHEMA IF NOT EXISTS public;
 SET search_path TO public;
 
+
 DROP FUNCTION IF EXISTS verify_user_password(text, text) CASCADE;
-DROP TABLE IF EXISTS user_wallets CASCADE;
-DROP TABLE IF EXISTS user_security CASCADE;
-DROP TABLE IF EXISTS user_profiles CASCADE;
-DROP TABLE IF EXISTS users CASCADE;
-DROP FUNCTION IF EXISTS hash_user_password() CASCADE;	
+DROP FUNCTION IF EXISTS hash_user_password() CASCADE;
 DROP FUNCTION IF EXISTS create_user_related_records() CASCADE;
 DROP FUNCTION IF EXISTS set_updated_at() CASCADE;
 
+DROP TABLE IF EXISTS static_pages CASCADE;
+DROP TABLE IF EXISTS reports CASCADE;
+DROP TABLE IF EXISTS friendships CASCADE;
+DROP TABLE IF EXISTS support_messages CASCADE;
+DROP TABLE IF EXISTS support_tickets CASCADE;
+DROP TABLE IF EXISTS refund_requests CASCADE;
+DROP TABLE IF EXISTS activation_keys CASCADE;
+DROP TABLE IF EXISTS game_gifts CASCADE;
+DROP TABLE IF EXISTS user_workshop_subscriptions CASCADE;
+DROP TABLE IF EXISTS workshop_items CASCADE;
+DROP TABLE IF EXISTS market_trades CASCADE;
+DROP TABLE IF EXISTS market_listings CASCADE;
+DROP TABLE IF EXISTS user_inventory CASCADE;
+DROP TABLE IF EXISTS items CASCADE;
+DROP TABLE IF EXISTS reviews CASCADE;
+DROP TABLE IF EXISTS user_achievements CASCADE;
+DROP TABLE IF EXISTS achievements CASCADE;
+DROP TABLE IF EXISTS user_library CASCADE;
+DROP TABLE IF EXISTS game_news CASCADE;
+DROP TABLE IF EXISTS game_system_requirements CASCADE;
+DROP TABLE IF EXISTS featured_collections CASCADE;
+DROP TABLE IF EXISTS discounts CASCADE;
+DROP TABLE IF EXISTS wishlist CASCADE;
+DROP TABLE IF EXISTS basket CASCADE;
+DROP TABLE IF EXISTS order_items CASCADE;
+DROP TABLE IF EXISTS wallet_transactions CASCADE;
+DROP TABLE IF EXISTS orders CASCADE;
+DROP TABLE IF EXISTS game_media CASCADE;
+DROP TABLE IF EXISTS system_requirements CASCADE;
+DROP TABLE IF EXISTS game_tags CASCADE;
+DROP TABLE IF EXISTS games CASCADE;
+DROP TABLE IF EXISTS tags CASCADE;
+DROP TABLE IF EXISTS publishers CASCADE;
+DROP TABLE IF EXISTS users_wallets CASCADE;
+DROP TABLE IF EXISTS users_security CASCADE;
+DROP TABLE IF EXISTS users_profiles CASCADE;
+DROP TABLE IF EXISTS users CASCADE;
+
 CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA public;
 
+-- 1.Пользователи: схема 4форматного Юзера
 create table users (
     id bigint generated always as identity primary key,
     name varchar(30) not null check (name ~ '^[a-zA-Z0-9_]{4,30}$'),
@@ -57,69 +93,7 @@ create table users_wallets (
     updated_at timestamptz not null default current_timestamp
 );
 
---2. Финансы и заказы:
-create table orders (
-    id bigint generated always as identity primary key,
-    users_id bigint not null references users(id) on delete restrict,
-    game_addition_date timestamptz not null default current_timestamp,
-    sort_game int not null default 0 check (sort_game >= 0),
-    total_summ numeric(10, 2) not null check (total_summ >= 0),
-    status varchar(20) not null default 'completed' check (status in ('pending', 'completed', 'refunded', 'cancelled'))
-);
-
-create table wallet_transactions (
-    id bigint generated always as identity primary key,
-    users_id bigint not null references users(id) on delete restrict,
-    orders_id bigint references orders(id) on delete restrict,
-    summ numeric(10,2) not null check (summ > 0),
-    status varchar(20) not null default 'completed' check (status in ('pending', 'completed', 'failed')),
-    created_date timestamptz not null default current_timestamp,
-    type varchar(50) not null check (type in('deposit', 'purchase', 'refund')),
-    check ((type = 'deposit' and orders_id is null) or (type in ('purchase', 'refund') and orders_id is not null))
-);
-
-create table order_items (
-    id bigint generated always as identity primary key,
-    recipient_id bigint references users(id) on delete set null,
-    orders_id bigint not null references orders(id) on delete cascade,
-    games_id bigint not null references games(id) on delete restrict,
-    price_paid numeric(10, 2) not null check (price_paid >= 0),
-);
-
-create unique index idx_order_items_self_unique on order_items (orders_id, games_id) where recipient_id is null;
-create unique index idx_order_items_gift_unique on order_items (orders_id, games_id, recipient_id) where recipient_id is not null;
-
-
-create table basket (
-    id bigint generated always as identity primary key,
-    recipient_id bigint references users(id) on delete set null,
-    users_id bigint not null references users(id) on delete cascade,
-    games_id bigint not null references games(id) on delete cascade,
-    sort_game int not null default 0 check (sort_game >= 0),
-    game_addition_date timestamptz not null default current_timestamp
-);
-
-create unique index idx_basket_self_unique on basket (users_id, games_id) where recipient_id is null;
-create unique index idx_basket_gift_unique on basket (users_id, games_id, recipient_id) where recipient_id is not null;
-
-
-create table wishlist (
-    id bigint generated always as identity primary key,
-    users_id bigint not null references users(id) on delete cascade,
-    games_id bigint not null references games(id) on delete cascade,
-    game_addition_date timestamptz not null default current_timestamp,
-    sort_game int not null default 0 check (sort_game >= 0),
-    notify_on_discount boolean not null default true,--это поле хранит настройку пользователя 
-    --присылать ли ему письмо на почту, когда на игру из списка желаемого появится скидка.
-    unique (users_id, games_id)
-);
-
-create index idx_orders_users_id on orders (users_id);
-create index idx_wallet_transactions_users_id on wallet_transactions (users_id);
-create index idx_wallet_transactions_orders_id on wallet_transactions (orders_id);
-
-
--- 3.Каталог игр:
+-- 2.Каталог игр:
 create table publishers (
     id bigint generated always as identity primary key,
     name varchar(255) not null check (length(trim(name)) > 0),
@@ -182,92 +156,153 @@ create unique index idx_game_media_single_types on game_media (game_id, media_ty
 --это частичный уникальный индекс (partial unique index), который запрещает загружать больше одной обложки, капсулы,
 -- фона или логотипа для одной игры, но разрешает добавлять сколько угодно скриншотов и видео
 
+--3. Финансы и заказы:
+create table orders (
+    id bigint generated always as identity primary key,
+    users_id bigint not null references users(id) on delete restrict,
+    game_addition_date timestamptz not null default current_timestamp,
+    sort_game int not null default 0 check (sort_game >= 0),
+    total_summ numeric(10, 2) not null check (total_summ >= 0),
+    status varchar(20) not null default 'completed' check (status in ('pending', 'completed', 'refunded', 'cancelled'))
+);
+
+create table wallet_transactions (
+    id bigint generated always as identity primary key,
+    users_id bigint not null references users(id) on delete restrict,
+    orders_id bigint references orders(id) on delete restrict,
+    summ numeric(10,2) not null check (summ > 0),
+    status varchar(20) not null default 'completed' check (status in ('pending', 'completed', 'failed')),
+    created_date timestamptz not null default current_timestamp,
+    type varchar(50) not null check (type in('deposit', 'purchase', 'refund')),
+    check ((type = 'deposit' and orders_id is null) or (type in ('purchase', 'refund') and orders_id is not null))
+);
+
+create table order_items (
+    id bigint generated always as identity primary key,
+    recipient_id bigint references users(id) on delete set null,
+    orders_id bigint not null references orders(id) on delete cascade,
+    games_id bigint not null references games(id) on delete restrict,
+    price_paid numeric(10, 2) not null check (price_paid >= 0)
+);
+
+create unique index idx_order_items_self_unique on order_items (orders_id, games_id) where recipient_id is null;
+create unique index idx_order_items_gift_unique on order_items (orders_id, games_id, recipient_id) where recipient_id is not null;
+
+
+create table basket (
+    id bigint generated always as identity primary key,
+    recipient_id bigint references users(id) on delete set null,
+    users_id bigint not null references users(id) on delete cascade,
+    games_id bigint not null references games(id) on delete cascade,
+    sort_game int not null default 0 check (sort_game >= 0),
+    game_addition_date timestamptz not null default current_timestamp
+);
+
+create unique index idx_basket_self_unique on basket (users_id, games_id) where recipient_id is null;
+create unique index idx_basket_gift_unique on basket (users_id, games_id, recipient_id) where recipient_id is not null;
+
+
+create table wishlist (
+    id bigint generated always as identity primary key,
+    users_id bigint not null references users(id) on delete cascade,
+    games_id bigint not null references games(id) on delete cascade,
+    game_addition_date timestamptz not null default current_timestamp,
+    sort_game int not null default 0 check (sort_game >= 0),
+    notify_on_discount boolean not null default true,--это поле хранит настройку пользователя 
+    --присылать ли ему письмо на почту, когда на игру из списка желаемого появится скидка.
+    unique (users_id, games_id)
+);
+
+create index idx_orders_users_id on orders (users_id);
+create index idx_wallet_transactions_users_id on wallet_transactions (users_id);
+create index idx_wallet_transactions_orders_id on wallet_transactions (orders_id);
+
 create table discounts (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table featured_collections (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 --4. DLC, требования и новости:
 create table  game_system_requirements (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table game_news (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 --5. Библиотека и достижения: 
 create table user_library (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table achievements (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table user_achievements (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table reviews (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 --6. Инвентарь и Торговая площадка:
 create table items (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table user_inventory (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table  market_listings (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table market_trades (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 --7. Мастерская (Workshop)
 create table workshop_items (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table  user_workshop_subscriptions (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 --8. Подарки и ключи:
 create table game_gifts (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table activation_keys (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 --9. Возвраты и поддержка:
 create table  refund_requests (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table support_tickets (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table support_messages (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 --10. Социум и контент:
 create table friendships (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table reports (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 create table static_pages (
-id bigint generated always as identity primary key,
+id bigint generated always as identity primary key
 );
 
 
@@ -288,37 +323,37 @@ BEFORE UPDATE ON users
 FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();
 
-CREATE TRIGGER trg_user_profiles_updated_at
-BEFORE UPDATE ON user_profiles
+CREATE TRIGGER trg_users_profiles_updated_at
+BEFORE UPDATE ON users_profiles
 FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();
 
 CREATE TRIGGER trg_user_security_updated_at
-BEFORE UPDATE ON user_security
+BEFORE UPDATE ON users_security
 FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();
 
 CREATE TRIGGER trg_user_wallets_updated_at
-BEFORE UPDATE ON user_wallets
+BEFORE UPDATE ON users_wallets
 FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();
 
 CREATE OR REPLACE FUNCTION create_user_related_records()
 RETURNS TRIGGER AS $$
 BEGIN
-    INSERT INTO user_profiles (user_id) VALUES (NEW.id);
-    INSERT INTO user_wallets (user_id) VALUES (NEW.id);
+    INSERT INTO users_profiles (user_id) VALUES (NEW.id);
+    INSERT INTO users_wallets (user_id) VALUES (NEW.id);
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER trg_after_user_insert
+CREATE TRIGGER trg_after_users_insert
 AFTER INSERT ON users
 FOR EACH ROW
 EXECUTE FUNCTION create_user_related_records();
 
 --ЗДЕСЬ ФУНКЦИЯ ДЛЯ ХЕШЕЙ
-CREATE OR REPLACE FUNCTION hash_user_password()
+CREATE OR REPLACE FUNCTION hash_users_password()
 RETURNS TRIGGER AS $$
 BEGIN
     IF NEW.password_hash ~ '^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$' THEN
@@ -349,17 +384,17 @@ END;
 $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER trg_hash_password
-BEFORE INSERT OR UPDATE OF password_hash ON user_security
+BEFORE INSERT OR UPDATE OF password_hash ON users_security
 FOR EACH ROW
-EXECUTE FUNCTION hash_user_password();
+EXECUTE FUNCTION hash_users_password();
 
-CREATE OR REPLACE FUNCTION verify_user_password(p_login text, p_password text)
+CREATE OR REPLACE FUNCTION verify_users_password(p_login text, p_password text)
 RETURNS boolean AS $$
 DECLARE
     v_hash text;
 BEGIN
     SELECT s.password_hash INTO v_hash
-    FROM user_security s
+    FROM users_security s
     JOIN users u ON u.id = s.user_id
     WHERE lower(s.email) = lower(p_login) OR lower(u.name) = lower(p_login);
 
