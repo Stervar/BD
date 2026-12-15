@@ -6,7 +6,7 @@ DROP TABLE IF EXISTS user_wallets CASCADE;
 DROP TABLE IF EXISTS user_security CASCADE;
 DROP TABLE IF EXISTS user_profiles CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
-DROP FUNCTION IF EXISTS hash_user_password() CASCADE;
+DROP FUNCTION IF EXISTS hash_user_password() CASCADE;	
 DROP FUNCTION IF EXISTS create_user_related_records() CASCADE;
 DROP FUNCTION IF EXISTS set_updated_at() CASCADE;
 
@@ -15,8 +15,8 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA public;
 create table users (
     id bigint generated always as identity primary key,
     name varchar(30) not null check (name ~ '^[a-zA-Z0-9_]{4,30}$'),
-    full_name varchar(100),
-    avatar_url text,
+    full_name varchar(100) check (length(trim(full_name)) > 0),
+    avatar_url text check (length(trim(avatar_url)) > 0),
     status varchar(20) not null default 'active' check (status in ('active', 'blocked', 'deleted')),
     role varchar(20) not null default 'user' check (role in ('user', 'moderator', 'admin')),
     is_private boolean not null default false,
@@ -26,18 +26,18 @@ create table users (
 
 create unique index idx_users_name_lower on users (lower(name));
 
-create table user_profiles (
+create table users_profiles (
     user_id bigint primary key references users(id) on delete cascade,
-    bio varchar(300),
-    birth_date date check (birth_date <= current_date - interval '13 years' and birth_date >= '1900-01-01'),
+    bio varchar(300) check (length(trim(bio)) > 0),
+    birth_date date check (birth_date <= current_date - interval '13 years' and birth_date >= '1926-01-01'),
     gender varchar(20) check (gender in ('male', 'female', 'other')),
-    city varchar(100),
+    city varchar(100) check (length(trim(city)) > 0),
     country_code varchar(2) check (country_code ~ '^[A-Z]{2}$'),
-    time_zone varchar(64) not null default 'UTC',
+    time_zone varchar(64) not null default 'UTC' check (time_zone ~ '^[A-Za-z_]+/[A-Za-z_]+$' or time_zone = 'UTC'),
     updated_at timestamptz not null default current_timestamp
 );
 
-create table user_security (
+create table users_security (
     user_id bigint primary key references users(id) on delete cascade,
     email varchar(255) not null check (email ~* '^.+@.+\..+$'),
     password_hash varchar(255) not null check (length(trim(password_hash)) >= 50),
@@ -45,55 +45,142 @@ create table user_security (
     failed_login_attempts smallint not null default 0 check (failed_login_attempts >= 0),
     locked_until timestamptz,
     registration_ip inet,
-    last_login_at timestamptz,
+    last_login_at timestamptz check (last_login_at <= current_timestamp),
     updated_at timestamptz not null default current_timestamp
 );
 
-create unique index idx_user_security_email_lower on user_security (lower(email));
+create unique index idx_user_security_email_lower on users_security (lower(email));
 
-create table user_wallets (
+create table users_wallets (
     user_id bigint primary key references users(id) on delete cascade,
     balance decimal(10, 2) not null default 0 check (balance >= 0),
     updated_at timestamptz not null default current_timestamp
 );
 
 --2. Финансы и заказы:
-create table wallet_transactions (
-id bigint generated always as identity primary key,
-);
-
 create table orders (
-id bigint generated always as identity primary key,
+    id bigint generated always as identity primary key,
+    users_id bigint not null references users(id) on delete restrict,
+    game_addition_date timestamptz not null default current_timestamp,
+    sort_game int not null default 0 check (sort_game >= 0),
+    total_summ numeric(10, 2) not null check (total_summ >= 0),
+    status varchar(20) not null default 'completed' check (status in ('pending', 'completed', 'refunded', 'cancelled'))
 );
 
-create table  basket (
-id bigint generated always as identity primary key,
+create table wallet_transactions (
+    id bigint generated always as identity primary key,
+    users_id bigint not null references users(id) on delete restrict,
+    orders_id bigint references orders(id) on delete restrict,
+    summ numeric(10,2) not null check (summ > 0),
+    status varchar(20) not null default 'completed' check (status in ('pending', 'completed', 'failed')),
+    created_date timestamptz not null default current_timestamp,
+    type varchar(50) not null check (type in('deposit', 'purchase', 'refund')),
+    check ((type = 'deposit' and orders_id is null) or (type in ('purchase', 'refund') and orders_id is not null))
 );
+
+create table order_items (
+    id bigint generated always as identity primary key,
+    recipient_id bigint references users(id) on delete set null,
+    orders_id bigint not null references orders(id) on delete cascade,
+    games_id bigint not null references games(id) on delete restrict,
+    price_paid numeric(10, 2) not null check (price_paid >= 0),
+);
+
+create unique index idx_order_items_self_unique on order_items (orders_id, games_id) where recipient_id is null;
+create unique index idx_order_items_gift_unique on order_items (orders_id, games_id, recipient_id) where recipient_id is not null;
+
+
+create table basket (
+    id bigint generated always as identity primary key,
+    recipient_id bigint references users(id) on delete set null,
+    users_id bigint not null references users(id) on delete cascade,
+    games_id bigint not null references games(id) on delete cascade,
+    sort_game int not null default 0 check (sort_game >= 0),
+    game_addition_date timestamptz not null default current_timestamp
+);
+
+create unique index idx_basket_self_unique on basket (users_id, games_id) where recipient_id is null;
+create unique index idx_basket_gift_unique on basket (users_id, games_id, recipient_id) where recipient_id is not null;
+
 
 create table wishlist (
-id bigint generated always as identity primary key,
+    id bigint generated always as identity primary key,
+    users_id bigint not null references users(id) on delete cascade,
+    games_id bigint not null references games(id) on delete cascade,
+    game_addition_date timestamptz not null default current_timestamp,
+    sort_game int not null default 0 check (sort_game >= 0),
+    notify_on_discount boolean not null default true,--это поле хранит настройку пользователя 
+    --присылать ли ему письмо на почту, когда на игру из списка желаемого появится скидка.
+    unique (users_id, games_id)
 );
+
+create index idx_orders_users_id on orders (users_id);
+create index idx_wallet_transactions_users_id on wallet_transactions (users_id);
+create index idx_wallet_transactions_orders_id on wallet_transactions (orders_id);
+
 
 -- 3.Каталог игр:
 create table publishers (
-id bigint generated always as identity primary key,
+    id bigint generated always as identity primary key,
+    name varchar(255) not null check (length(trim(name)) > 0),
+    description text check (length(trim(description)) > 0),
+    website_url text check (length(trim(website_url)) > 0),
+    logo_url text check (length(trim(logo_url)) > 0),
+    country_code varchar(2) check (country_code ~ '^[A-Z]{2}$'),
+    time_zone varchar(64) not null default 'UTC',
+    created_at timestamptz not null default current_timestamp
+); 
+
+create table tags (
+    id bigint generated always as identity primary key,
+    name varchar(255) not null unique check (length(trim(name)) > 0)
 );
 
 create table games (
-id bigint generated always as identity primary key,
-);
-
-create table game_media (
-id bigint generated always as identity primary key,
-);
-
-create table tags (
-id bigint generated always as identity primary key,
+    id bigint generated always as identity primary key,
+    publisher_id bigint not null references publishers(id) on delete restrict,
+    name varchar(255) not null check (length(trim(name)) > 0),
+    description text not null check (length(trim(description)) > 0),
+    icon_url text not null check (length(trim(icon_url)) > 0),
+    price numeric(10, 2) not null check (price >= 0),
+    release_date date check (release_date >= '1970-01-01' and release_date <= current_date + interval '3 years')
+--Сделанно так чтобы игру можно будет выставить в будущем но слишком далеко   
 );
 
 create table game_tags (
-id bigint generated always as identity primary key,
+    id bigint generated always as identity primary key,
+    game_id bigint not null references games(id) on delete cascade,
+    tag_id bigint not null references tags(id) on delete cascade,
+    unique (game_id, tag_id)
 );
+
+create table system_requirements (
+    id bigint generated always as identity primary key,
+    game_id bigint not null references games(id) on delete cascade,
+    requirement_type varchar(20) not null check (requirement_type in ('minimum', 'recommended')),
+    os varchar(100) not null check (length(trim(os)) > 0),
+    processor varchar(150) not null check (length(trim(processor)) > 0),
+    ram_gb int not null check (ram_gb > 0),
+    graphics varchar(150) not null check (length(trim(graphics)) > 0),
+    storage_gb int not null check (storage_gb > 0),
+    directx varchar(100) check (length(trim(directx)) > 0),
+    net varchar(150) check (length(trim(net)) > 0),
+    additionally text check (length(trim(additionally)) > 0),
+    unique (game_id, requirement_type) --Эта конструкция запрещает создавать для одной и
+    -- той же игры два одинаковых набора системных требований
+);
+
+create table game_media (
+    id bigint generated always as identity primary key,
+    game_id bigint not null references games(id) on delete cascade,
+    media_url text not null check (length(trim(media_url)) > 0),
+    media_type varchar(20) not null check (media_type in ('image', 'video', 'header', 'capsule', 'background', 'logo')),
+    sort_order int not null default 0 check (sort_order >= 0)--чтобы база выдавала скриношты и ивдео в правильном
+    -- порядке
+);
+create unique index idx_game_media_single_types on game_media (game_id, media_type) where media_type in ('header', 'capsule', 'background', 'logo');
+--это частичный уникальный индекс (partial unique index), который запрещает загружать больше одной обложки, капсулы,
+-- фона или логотипа для одной игры, но разрешает добавлять сколько угодно скриншотов и видео
 
 create table discounts (
 id bigint generated always as identity primary key,
