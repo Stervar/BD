@@ -1,0 +1,23 @@
+with new_user as (
+    insert into users (username, full_name)
+    values ($1, $2) -- например: 'alex_dev', 'Александр'
+    returning id, username, role, created_at
+),
+insert_profile as (
+    insert into users_profiles (user_id, time_zone)
+    select id, coalesce($3, 'UTC') -- например: 'Europe/Moscow' (если null, подставится UTC)
+    from new_user
+),
+insert_security as (
+    insert into users_security (user_id, email, password_hash, registration_ip)
+    select id, $4, $5, $6::inet -- email, хеш пароля, IP-адрес клиента
+    from new_user
+),
+insert_wallet as (
+    insert into users_wallets (user_id, currency)
+    select id, coalesce($7, 'RUB') -- валюта по умолчанию RUB
+    from new_user
+)
+-- Возвращаем готовые данные созданного пользователя обратно на бэкенд
+select id, username, role, created_at
+from new_user;
