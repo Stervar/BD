@@ -1,0 +1,70 @@
+
+-- 1. Ядро пользователя (только то, что нужно для отображения в списках, постах, комментариях)
+create table users (
+    id bigint generated always as identity primary key,
+    username varchar(30) not null check (username ~ '^[a-zA-Z0-9_]{4,30}$'),
+    full_name varchar(100) check (length(trim(full_name)) > 0),
+    avatar_url text check (length(trim(avatar_url)) > 0),
+    status varchar(20) not null default 'active' check (status in ('active', 'blocked', 'deleted')),
+    role varchar(20) not null default 'user' check (role in ('user', 'moderator', 'admin')),
+    is_private boolean not null default false,
+    created_at timestamptz not null default current_timestamp,
+    updated_at timestamptz not null default current_timestamp
+);
+
+-- Уникальность логина без учета регистра + ускорение поиска по нику
+create unique index idx_users_username_lower on users (lower(username));
+-- Индекс для фильтрации активных пользователей (часто нужно в админке и выборках)
+create index idx_users_status on users (status) where status != 'active';
+
+
+-- 2. Расширенный профиль (тяжелые, редко меняющиеся данные)
+create table users_profiles (
+    user_id bigint primary key references users(id) on delete cascade,
+    bio varchar(300) check (length(trim(bio)) > 0),
+    birth_date date check (birth_date >= '1900-01-01'), -- убрали current_date для безопасности бэкапов
+    gender varchar(20) check (gender in ('male', 'female', 'other')),
+    city varchar(100) check (length(trim(city)) > 0),
+    country_code char(2) check (country_code ~ '^[A-Z]{2}$'), -- char(2) лучше для фиксированной длины ISO-кода
+    time_zone varchar(64) not null default 'UTC',
+    updated_at timestamptz not null default current_timestamp
+);
+
+
+-- 3. Безопасность и аутентификация (изолировано от публичных запросов)
+create table users_security (
+    user_id bigint primary key references users(id) on delete cascade,
+    email varchar(255) not null check (email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+    password_hash text not null check (length(trim(password_hash)) >= 50), -- text надежнее для современных алгоритмов (Argon2)
+    is_email_verified boolean not null default false,
+    failed_login_attempts smallint not null default 0 check (failed_login_attempts >= 0),
+    locked_until timestamptz,
+    registration_ip inet,
+    last_login_at timestamptz, -- убрали проверку <= current_timestamp
+    updated_at timestamptz not null default current_timestamp
+);
+
+create unique index idx_users_security_email_lower on users_security (lower(email));
+
+
+-- 4. Кошелек (финансы)
+create table users_wallets (
+    user_id bigint primary key references users(id) on delete cascade,
+    currency char(3) not null default 'RUB' check (currency ~ '^[A-Z]{3}$'), -- задел на мультивалютность
+    balance numeric(15, 2) not null default 0.00 check (balance >= 0), -- numeric(15,2) безопаснее при больших суммах
+    updated_at timestamptz not null default current_timestamp
+);
+
+-- 5. Универсальный триггер для автоматического обновления updated_at
+create or replace function update_updated_at_column()
+returns trigger as $$
+begin
+    new.updated_at = current_timestamp;
+    return new;
+end;
+$$ language plpgsql;
+
+create trigger trg_users_updated_at before update on users for each row execute function update_updated_at_column();
+create trigger trg_profiles_updated_at before update on users_profiles for each row execute function update_updated_at_column();
+create trigger trg_security_updated_at before update on users_security for each row execute function update_updated_at_column();
+create trigger trg_wallets_updated_at before update on users_wallets for each row execute function update_updated_at_column();
