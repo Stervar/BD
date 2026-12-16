@@ -219,6 +219,7 @@ create index idx_wallet_transactions_orders_id on wallet_transactions (orders_id
 
 create table discounts (
 id bigint generated always as identity primary key
+
 );
 
 create table featured_collections (
@@ -234,8 +235,19 @@ id bigint generated always as identity primary key
 );
 --5. Библиотека и достижения: 
 create table user_library (
-id bigint generated always as identity primary key
+    id bigint generated always as identity primary key,
+    user_id bigint not null references users(id) on delete cascade,
+    games_id bigint not null references games(id) on delete cascade,
+    playtime_seconds bigint not null default 0 check (playtime_seconds >= 0),
+    last_played_at timestamptz check (last_played_at <= current_timestamp),
+    install_status varchar(20) not null default 'not_installed' check (install_status in ('not_installed', 'installing', 'installed', 'running')),
+    is_favorite boolean not null default false,
+    is_hidden boolean not null default false,
+    game_addition_date timestamptz not null default current_timestamp,
+    sort_game int not null default 0 check (sort_game >= 0),
+    unique (user_id, games_id)
 );
+create index idx_user_library_games_id on user_library (games_id);
 
 create table achievements (
 id bigint generated always as identity primary key
@@ -329,7 +341,7 @@ FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();
 
 CREATE TRIGGER trg_user_security_updated_at
-BEFORE UPDATE ON users_security
+BEFORE UPDATE ON users_security-
 FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();
 
