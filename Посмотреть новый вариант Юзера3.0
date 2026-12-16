@@ -68,3 +68,107 @@ create trigger trg_users_updated_at before update on users for each row execute 
 create trigger trg_profiles_updated_at before update on users_profiles for each row execute function update_updated_at_column();
 create trigger trg_security_updated_at before update on users_security for each row execute function update_updated_at_column();
 create trigger trg_wallets_updated_at before update on users_wallets for each row execute function update_updated_at_column();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+-- 1. Ядро пользователя
+create table users (
+    id bigint generated always as identity primary key,
+    username varchar(30) not null check (username ~ '^[a-zA-Z0-9_]{4,30}$'),
+    full_name varchar(100) check (length(trim(full_name)) > 0),
+    avatar_url text check (length(trim(avatar_url)) > 0),
+    status varchar(20) not null default 'active' check (status in ('active', 'blocked', 'deleted')),
+    role varchar(20) not null default 'user' check (role in ('user', 'moderator', 'admin')),
+    is_private boolean not null default false,
+    deleted_at timestamptz,
+    created_at timestamptz not null default current_timestamp,
+    updated_at timestamptz not null default current_timestamp,
+    
+    -- Защита от рассинхрона: статус 'deleted' обязан иметь дату удаления
+    constraint chk_users_deleted_consistency check (
+        (status = 'deleted' and deleted_at is not null) or 
+        (status != 'deleted' and deleted_at is null)
+    )
+);
+
+-- Никнейм уникален только среди НЕудаленных аккаунтов
+create unique index idx_users_username_lower on users (lower(username)) where deleted_at is null;
+create index idx_users_status on users (status) where status != 'active';
+
+
+-- 2. Расширенный профиль
+create table users_profiles (
+    user_id bigint primary key references users(id) on delete cascade,
+    bio varchar(300) check (length(trim(bio)) > 0),
+    birth_date date check (birth_date >= '1900-01-01'),
+    gender varchar(20) check (gender in ('male', 'female', 'other')),
+    city varchar(100) check (length(trim(city)) > 0),
+    country_code char(2) check (country_code ~ '^[A-Z]{2}$'),
+    time_zone varchar(64) not null default 'UTC',
+    -- Гибкие настройки с жесткой защитой от переполнения (лимит 4 КБ) и проверкой на объект
+    settings jsonb not null default '{}'::jsonb check (
+        jsonb_typeof(settings) = 'object' and 
+        pg_column_size(settings) <= 4096
+    ),
+    updated_at timestamptz not null default current_timestamp
+);
+
+
+-- 3. Безопасность и аутентификация
+create table users_security (
+    user_id bigint primary key references users(id) on delete cascade,
+    email varchar(255) not null check (email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+    password_hash text not null check (length(trim(password_hash)) >= 50),
+    is_email_verified boolean not null default false,
+    failed_login_attempts smallint not null default 0 check (failed_login_attempts >= 0),
+    locked_until timestamptz,
+    registration_ip inet,
+    last_login_at timestamptz,
+    updated_at timestamptz not null default current_timestamp
+);
+
+create unique index idx_users_security_email_lower on users_security (lower(email));
+
+
+-- 4. Кошелек
+create table users_wallets (
+    user_id bigint primary key references users(id) on delete cascade,
+    currency char(3) not null default 'RUB' check (currency ~ '^[A-Z]{3}$'),
+    balance numeric(15, 2) not null default 0.00 check (balance >= 0),
+    updated_at timestamptz not null default current_timestamp
+);
+
+
+-- 5. Автообновление updated_at
+create or replace function update_updated_at_column()
+returns trigger as $$
+begin
+    new.updated_at = current_timestamp;
+    return new;
+end;
+$$ language plpgsql;
+
+create trigger trg_users_updated_at before update on users for each row execute function update_updated_at_column();
+create trigger trg_profiles_updated_at before update on users_profiles for each row execute function update_updated_at_column();
+create trigger trg_security_updated_at before update on users_security for each row execute function update_updated_at_column();
+create trigger trg_wallets_updated_at before update on users_wallets for each row execute function update_updated_at_column();
+
